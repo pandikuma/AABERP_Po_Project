@@ -3,7 +3,7 @@ import React from 'react';
 const AddButton = ({ onClick, disabled = false, showNew = false }) => {
   return (
     <div 
-      className={`fixed bottom-[110px] right-[24px] z-30 ${
+      className={`fixed bottom-[110px] right-[24px] lg:right-[calc(50%-164px)] z-30 ${
         disabled ? 'cursor-not-allowed pointer-events-none' : 'cursor-pointer'
       }`} 
       onClick={disabled ? undefined : onClick}

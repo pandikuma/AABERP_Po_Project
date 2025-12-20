@@ -203,13 +203,6 @@ const Summary = () => {
     }
   }, [viewMode, selectedVendor, selectedProject, selectedDate, purchaseOrders]);
 
-  // Reset selection when view mode changes
-  useEffect(() => {
-    setSelectedVendor('');
-    setSelectedProject('');
-    setSummaryData([]);
-  }, [viewMode]);
-
   const handleAddNewVendor = (newVendor) => {
     if (!vendorOptions.includes(newVendor)) {
       setVendorOptions([...vendorOptions, newVendor]);
@@ -230,9 +223,9 @@ const Summary = () => {
   return (
     <div className="w-full px-4 pt-4" style={{ fontFamily: "'Manrope', sans-serif" }}>
       {/* Header Section - Sticky */}
-      <div className="sticky top-[100px] z-30 bg-white pb-2 -mt-4 pt-4 shadow-sm">
+      <div className="sticky top-[100px] z-30 bg-white pb-2">
         {/* Date Display - Clickable */}
-        <div className="mb-4">
+        <div className="mb-2">
           <button
             type="button"
             onClick={() => setShowDatePicker(true)}
@@ -268,7 +261,7 @@ const Summary = () => {
 
       {/* Vendor/Project Selection */}
       {viewMode === 'vendor' ? (
-        <div className="mb-4">
+        <div className="">
           <p className="text-[12px] font-semibold text-black leading-normal mb-1">
             Vendor Name<span className="text-[#eb2f8e]">*</span>
           </p>
@@ -312,7 +305,7 @@ const Summary = () => {
           </div>
         </div>
       ) : (
-        <div className="mb-4">
+        <div className="mb-2">
           <p className="text-[12px] font-semibold text-black leading-normal mb-1">
             Project Name<span className="text-[#eb2f8e]">*</span>
           </p>
@@ -360,13 +353,13 @@ const Summary = () => {
 
       {/* Project/Vendor List Summary Card */}
       {summaryData.length > 0 && (
-        <div className="bg-white rounded-[8px] border border-[rgba(0,0,0,0.16)] w-[328px]">
+        <div className="bg-white shadow-lg mt-4  w-[328px]">
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[rgba(0,0,0,0.08)]">
-            <p className="text-[12px] font-semibold text-black">
+          <div className="flex items-center justify-between px-4 py-">
+            <p className="text-[12px] font-semibold text-[#9E9E9E]">
               {viewMode === 'vendor' ? 'Project List' : 'Vendor List'}
             </p>
-            <p className="text-[12px] font-semibold text-black">Quantity</p>
+            <p className="text-[12px] font-semibold text-[#9E9E9E]">Quantity</p>
           </div>
 
           {/* List Items */}

@@ -10,8 +10,12 @@ const SelectOptionModal = ({ isOpen, onClose, onSelect, selectedValue, options =
     }
   }, [isOpen]);
 
-  // Filter options based on search query
-  const filteredOptions = options.filter(option =>
+  // Filter out empty/null/undefined options and then filter based on search query
+  const validOptions = options.filter(option => 
+    option && typeof option === 'string' && option.trim() !== ''
+  );
+  
+  const filteredOptions = validOptions.filter(option =>
     option.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -37,14 +41,14 @@ const SelectOptionModal = ({ isOpen, onClose, onSelect, selectedValue, options =
 
   return (
     <div
-      className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-2"
       onClick={handleBackdropClick}
     >
       <div
-        className="bg-white w-full max-w-[360px] rounded-[16px] p-6 max-h-[60vh] overflow-y-auto"
+        className="bg-white w-full max-w-[360px] rounded-[16px] p-4 max-h-[70vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center mb-4">
+        <div className="flex justify-between items-center">
           <p className="text-[16px] font-medium text-black">Select {fieldName}</p>
           <button onClick={onClose} className="text-[#e4572e] text-[20px] font-semibold">
             ×

@@ -16,6 +16,8 @@ const SearchableDropdown = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddInput, setShowAddInput] = useState(false);
   const [newOption, setNewOption] = useState('');
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [pendingNewValue, setPendingNewValue] = useState('');
   const dropdownRef = useRef(null);
   const inputRef = useRef(null);
   const [dropdownStyle, setDropdownStyle] = useState({});
@@ -40,6 +42,12 @@ const SearchableDropdown = ({
     }
     return option.toLowerCase().includes(searchQuery.toLowerCase());
   });
+  
+  // Check if search query doesn't match any existing option (for creatable functionality)
+  const searchQueryTrimmed = searchQuery.trim();
+  const canCreateNew = showAddNew && searchQueryTrimmed.length > 0 && !safeOptions.some(opt => 
+    opt && typeof opt === 'string' && opt.toLowerCase() === searchQueryTrimmed.toLowerCase()
+  );
   
   // Show all options or limit to 4 based on prop
   const visibleOptions = showAllOptions ? filteredOptions : filteredOptions.slice(0, 4);
@@ -243,6 +251,35 @@ const SearchableDropdown = ({
     }
   };
 
+  const handleCreateNewFromSearch = () => {
+    if (canCreateNew && searchQueryTrimmed) {
+      // Show confirmation modal
+      setPendingNewValue(searchQueryTrimmed);
+      setShowConfirmModal(true);
+      setIsOpen(false);
+    }
+  };
+
+  const handleConfirmCreate = () => {
+    if (pendingNewValue) {
+      if (onAddNew) {
+        onAddNew(pendingNewValue);
+      } else {
+        onChange(pendingNewValue);
+      }
+      setSearchQuery(pendingNewValue);
+      setShowConfirmModal(false);
+      setPendingNewValue('');
+    }
+  };
+
+  const handleCancelCreate = () => {
+    setShowConfirmModal(false);
+    setPendingNewValue('');
+    // Reopen dropdown with the search query
+    setIsOpen(true);
+  };
+
   return (
     <div className="relative w-full" ref={dropdownRef}>
       {/* Input Field - Now searchable */}
@@ -305,8 +342,24 @@ const SearchableDropdown = ({
           }}
           onMouseDown={(e) => e.preventDefault()}
         >
-          {/* Add New Option - Only show if showAddNew is true */}
-          {showAddNew && (
+          {/* Create New Option - Show when typing something that doesn't exist (like SelectVendorModal) */}
+          {canCreateNew && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCreateNewFromSearch();
+              }}
+              className="w-full h-[36px] px-3 flex items-center gap-2 hover:bg-[#f3f5f7] text-left border-b border-[rgba(0,0,0,0.08)]"
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M7 3V11M3 7H11" stroke="#000" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+              <p className="text-[12px] font-medium text-black">"{searchQueryTrimmed}"</p>
+            </button>
+          )}
+
+          {/* Add New Option - Only show if showAddNew is true and no creatable option is available */}
+          {showAddNew && !canCreateNew && (
             <>
               {!showAddInput ? (
                 <button
@@ -384,12 +437,55 @@ const SearchableDropdown = ({
               ))}
             </div>
           ) : (
-            searchQuery && (
+            searchQuery && !canCreateNew && (
               <p className="text-[12px] text-[#777777] text-center py-4">
                 No results found
               </p>
             )
           )}
+        </div>
+      )}
+
+      {/* Confirmation Modal for Creating New Option */}
+      {showConfirmModal && (
+        <div 
+          className="fixed inset-0 bg-black bg-opacity-50 z-[10001] flex items-center justify-center"
+          onClick={handleCancelCreate}
+          style={{ fontFamily: "'Manrope', sans-serif" }}
+        >
+          <div 
+            className="bg-white w-full max-w-[360px] mx-4 rounded-[16px] p-6 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-4">
+              <p className="text-[16px] font-semibold text-black">Confirm Create?</p>
+              <button 
+                onClick={handleCancelCreate}
+                className="text-[#e4572e] text-[20px] font-semibold hover:opacity-80 transition-opacity"
+              >
+                ×
+              </button>
+            </div>
+            
+            <p className="text-[14px] font-medium text-[#848484] mb-6">
+              Do you want to create "{pendingNewValue}" as a new {fieldName.toLowerCase()}?
+            </p>
+            
+            <div className="flex gap-4">
+              <button
+                onClick={handleCancelCreate}
+                className="flex-1 h-[40px] border border-black rounded-[8px] text-[14px] font-bold text-black bg-white hover:bg-gray-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmCreate}
+                className="flex-1 h-[40px] bg-black border border-[#f4ede2] rounded-[8px] text-[14px] font-bold text-white hover:bg-gray-800 transition-colors"
+              >
+                Create
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

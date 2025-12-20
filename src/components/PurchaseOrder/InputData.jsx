@@ -6,6 +6,7 @@ import AddOptionModal from './AddOptionModal';
 
 const InputData = () => {
     const [category, setCategory] = useState('');
+    const [selectedGroupName, setSelectedGroupName] = useState('');
     const [showCategoryModal, setShowCategoryModal] = useState(false);
     
     // Modal states for all dropdowns
@@ -24,7 +25,8 @@ const InputData = () => {
         model: '',
         type: '',
         brand: '',
-        quantity: ''
+        minQty: '',
+        defaultQty: ''
     });
 
     // Item list state
@@ -39,8 +41,30 @@ const InputData = () => {
     // Category options from API
     const [categoryOptions, setCategoryOptions] = useState([]);
 
+    // Clean up empty strings from localStorage
+    const cleanupLocalStorage = () => {
+        const optionKeys = ['itemNameOptions', 'brandOptions', 'modelOptions', 'typeOptions'];
+        optionKeys.forEach(key => {
+            const saved = localStorage.getItem(key);
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    const cleaned = parsed.filter(item => 
+                        item && typeof item === 'string' && item.trim() !== ''
+                    );
+                    if (cleaned.length !== parsed.length) {
+                        localStorage.setItem(key, JSON.stringify(cleaned));
+                    }
+                } catch (error) {
+                    console.error(`Error cleaning ${key}:`, error);
+                }
+            }
+        });
+    };
+
     // Load options from localStorage and API
     useEffect(() => {
+        cleanupLocalStorage(); // Clean up empty strings first
         loadOptions();
         loadItemList();
         fetchPoCategory();
@@ -69,11 +93,15 @@ const InputData = () => {
     };
 
     const loadOptions = () => {
-        // Load from localStorage
-        const itemNames = JSON.parse(localStorage.getItem('itemNameOptions') || '["12A Switch", "16A Switch", "20A Switch", "MCB", "24A Switch"]');
-        const brands = JSON.parse(localStorage.getItem('brandOptions') || '["Kundan", "Legrand", "Havells", "Schneider", "Orient", "Crompton"]');
-        const models = JSON.parse(localStorage.getItem('modelOptions') || '["Natural Cream", "White", "Ivory", "Beige", "Green", "Double color"]');
-        const types = JSON.parse(localStorage.getItem('typeOptions') || '["Flip Type", "Toggle Type", "Push Button", "Rocker Type", "Flip", "On/off", "1 Lit"]');
+        // Load from localStorage and filter out empty strings
+        const itemNames = JSON.parse(localStorage.getItem('itemNameOptions') || '["12A Switch", "16A Switch", "20A Switch", "MCB", "24A Switch"]')
+            .filter(item => item && item.trim() !== '' && typeof item === 'string');
+        const brands = JSON.parse(localStorage.getItem('brandOptions') || '["Kundan", "Legrand", "Havells", "Schneider", "Orient", "Crompton"]')
+            .filter(brand => brand && brand.trim() !== '' && typeof brand === 'string');
+        const models = JSON.parse(localStorage.getItem('modelOptions') || '["Natural Cream", "White", "Ivory", "Beige", "Green", "Double color"]')
+            .filter(model => model && model.trim() !== '' && typeof model === 'string');
+        const types = JSON.parse(localStorage.getItem('typeOptions') || '["Flip Type", "Toggle Type", "Push Button", "Rocker Type", "Flip", "On/off", "1 Lit"]')
+            .filter(type => type && type.trim() !== '' && typeof type === 'string');
 
         setItemNameOptions(itemNames);
         setBrandOptions(brands);
@@ -162,24 +190,34 @@ const InputData = () => {
             const response = await fetch('https://backendaab.in/aabuildersDash/api/po_brand/getAll');
             if (response.ok) {
                 const data = await response.json();
-                // Extract brand names from API response - same logic as AddItemsToPO
-                const extractedBrands = data.map(item =>
-                    item.brand || item.poBrand || item.brandName || item.name || ''
-                ).filter(brand => brand !== '');
+                // Extract brand names from API response - filter out empty/null/undefined values
+                const extractedBrands = data
+                    .map(item => item.brand || item.poBrand || item.brandName || item.name || '')
+                    .filter(brand => brand && brand.trim() !== '' && typeof brand === 'string');
                 
                 // Merge with any previously saved brands from localStorage
                 const savedBrands = localStorage.getItem('brandOptions');
                 const savedBrandNames = savedBrands ? JSON.parse(savedBrands) : [];
                 
-                // Combine API brands with saved brands, removing duplicates
-                const allBrands = [...new Set([...extractedBrands, ...savedBrandNames])];
+                // Filter out empty strings from saved brands as well
+                const validSavedBrands = savedBrandNames.filter(brand => 
+                    brand && brand.trim() !== '' && typeof brand === 'string'
+                );
+                
+                // Combine API brands with saved brands, removing duplicates and empty values
+                const allBrands = [...new Set([...extractedBrands, ...validSavedBrands])]
+                    .filter(brand => brand && brand.trim() !== '');
                 setBrandOptions(allBrands);
             } else {
                 console.log('Error fetching brand names.');
                 // Load from localStorage if API fails
                 const savedBrands = localStorage.getItem('brandOptions');
                 if (savedBrands) {
-                    setBrandOptions(JSON.parse(savedBrands));
+                    const parsed = JSON.parse(savedBrands);
+                    const validBrands = parsed.filter(brand => 
+                        brand && brand.trim() !== '' && typeof brand === 'string'
+                    );
+                    setBrandOptions(validBrands);
                 }
             }
         } catch (error) {
@@ -187,7 +225,11 @@ const InputData = () => {
             // Load from localStorage if API fails
             const savedBrands = localStorage.getItem('brandOptions');
             if (savedBrands) {
-                setBrandOptions(JSON.parse(savedBrands));
+                const parsed = JSON.parse(savedBrands);
+                const validBrands = parsed.filter(brand => 
+                    brand && brand.trim() !== '' && typeof brand === 'string'
+                );
+                setBrandOptions(validBrands);
             }
         }
     };
@@ -288,7 +330,7 @@ const InputData = () => {
 
     const handleCategorySelect = (selectedCategory) => {
         setCategory(selectedCategory);
-        setShowCategoryModal(false);
+        // Don't close the modal when selecting category
     };
 
     const handleFieldChange = (field, value) => {
@@ -309,14 +351,22 @@ const InputData = () => {
             type: typeOptions,
         };
 
-        if (value && !optionArrays[field].includes(value)) {
-            const newOptions = [...optionArrays[field], value];
+        // Only add if value is not empty and is a valid string
+        if (value && typeof value === 'string' && value.trim() !== '' && !optionArrays[field].includes(value)) {
+            const trimmedValue = value.trim();
+            const newOptions = [...optionArrays[field], trimmedValue];
             optionSetters[field](newOptions);
             localStorage.setItem(`${field === 'itemName' ? 'itemName' : field}Options`, JSON.stringify(newOptions));
         }
     };
 
     const handleAddToList = () => {
+        // Check if category is selected first
+        if (!category) {
+            alert('Please select category first');
+            return;
+        }
+
         if (!formData.itemName || !formData.model || !formData.type || !formData.brand) {
             return; // Don't add if required fields are missing
         }
@@ -327,7 +377,8 @@ const InputData = () => {
             model: formData.model,
             type: formData.type,
             brand: formData.brand,
-            quantity: formData.quantity || '',
+            minQty: formData.minQty || '',
+            defaultQty: formData.defaultQty || '',
             category: category
         };
 
@@ -341,7 +392,8 @@ const InputData = () => {
             model: '',
             type: '',
             brand: '',
-            quantity: ''
+            minQty: '',
+            defaultQty: ''
         });
     };
 
@@ -352,7 +404,9 @@ const InputData = () => {
             <div className="px-4 pt-4">
                 {/* New Input Header - Sticky */}
                 <div className="sticky top-[100px] z-30 bg-white flex items-center justify-between mb-4 border-b border-[#E0E0E0] pb-2 pt-2 -mt-2 shadow-sm">
-                    <p className="text-[12px] font-semibold text-black leading-normal">New Input</p>
+                    <p className="text-[12px] font-semibold text-black leading-normal">
+                        {selectedGroupName || ''}
+                    </p>
                     <button
                         onClick={() => setShowCategoryModal(true)}
                         className="text-[12px] font-medium text-black leading-normal"
@@ -368,18 +422,53 @@ const InputData = () => {
                         <p className="text-[12px] font-semibold text-black leading-normal mb-1">
                             Item Name<span className="text-[#eb2f8e]">*</span>
                         </p>
-                        <button
-                            type="button"
-                            onClick={() => setShowItemNameModal(true)}
-                            className="w-full h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
-                        >
-                            <span className={formData.itemName ? 'text-black' : 'text-[#9E9E9E]'}>
-                                {formData.itemName || '12A Switch'}
-                            </span>
-                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                        </button>
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => setShowItemNameModal(true)}
+                                className="w-full h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
+                                style={{ 
+                                    paddingRight: formData.itemName ? '32px' : '12px',
+                                    boxSizing: 'border-box'
+                                }}
+                            >
+                                <span className={formData.itemName ? 'text-black' : 'text-[#9E9E9E]'}>
+                                    {formData.itemName || '12A Switch'}
+                                </span>
+                                {!formData.itemName && (
+                                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
+                                )}
+                            </button>
+                            {formData.itemName && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleFieldChange('itemName', '');
+                                    }}
+                                    className="absolute top-1/2 transform -translate-y-1/2 w-5 h-5 flex items-center justify-center hover:bg-gray-100 rounded-full transition-colors z-10"
+                                    style={{ right: '8px' }}
+                                >
+                                    <svg 
+                                        width="12" 
+                                        height="12" 
+                                        viewBox="0 0 12 12" 
+                                        fill="none" 
+                                        xmlns="http://www.w3.org/2000/svg"
+                                    >
+                                        <path 
+                                            d="M9 3L3 9M3 3L9 9" 
+                                            stroke="#000" 
+                                            strokeWidth="1.5" 
+                                            strokeLinecap="round" 
+                                            strokeLinejoin="round" 
+                                        />
+                                    </svg>
+                                </button>
+                            )}
+                        </div>
                     </div>
 
                     {/* Model */}
@@ -387,18 +476,53 @@ const InputData = () => {
                         <p className="text-[12px] font-semibold text-black leading-normal mb-1">
                             Model<span className="text-[#eb2f8e]">*</span>
                         </p>
-                        <button
-                            type="button"
-                            onClick={() => setShowModelModal(true)}
-                            className="w-full h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
-                        >
-                            <span className={formData.model ? 'text-black' : 'text-[#9E9E9E]'}>
-                                {formData.model || 'Select Model'}
-                            </span>
-                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                        </button>
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => setShowModelModal(true)}
+                                className="w-full h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
+                                style={{ 
+                                    paddingRight: formData.model ? '32px' : '12px',
+                                    boxSizing: 'border-box'
+                                }}
+                            >
+                                <span className={formData.model ? 'text-black' : 'text-[#9E9E9E]'}>
+                                    {formData.model || 'Select Model'}
+                                </span>
+                                {!formData.model && (
+                                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
+                                )}
+                            </button>
+                            {formData.model && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleFieldChange('model', '');
+                                    }}
+                                    className="absolute top-1/2 transform -translate-y-1/2 w-5 h-5 flex items-center justify-center hover:bg-gray-100 rounded-full transition-colors z-10"
+                                    style={{ right: '8px' }}
+                                >
+                                    <svg 
+                                        width="12" 
+                                        height="12" 
+                                        viewBox="0 0 12 12" 
+                                        fill="none" 
+                                        xmlns="http://www.w3.org/2000/svg"
+                                    >
+                                        <path 
+                                            d="M9 3L3 9M3 3L9 9" 
+                                            stroke="#000" 
+                                            strokeWidth="1.5" 
+                                            strokeLinecap="round" 
+                                            strokeLinejoin="round" 
+                                        />
+                                    </svg>
+                                </button>
+                            )}
+                        </div>
                     </div>
 
                     {/* Type */}
@@ -406,18 +530,53 @@ const InputData = () => {
                         <p className="text-[12px] font-semibold text-black leading-normal mb-1">
                             Type<span className="text-[#eb2f8e]">*</span>
                         </p>
-                        <button
-                            type="button"
-                            onClick={() => setShowTypeModal(true)}
-                            className="w-full h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
-                        >
-                            <span className={formData.type ? 'text-black' : 'text-[#9E9E9E]'}>
-                                {formData.type || 'Select Type'}
-                            </span>
-                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                        </button>
+                        <div className="relative">
+                            <button
+                                type="button"
+                                onClick={() => setShowTypeModal(true)}
+                                className="w-full h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
+                                style={{ 
+                                    paddingRight: formData.type ? '32px' : '12px',
+                                    boxSizing: 'border-box'
+                                }}
+                            >
+                                <span className={formData.type ? 'text-black' : 'text-[#9E9E9E]'}>
+                                    {formData.type || 'Select Type'}
+                                </span>
+                                {!formData.type && (
+                                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                    </svg>
+                                )}
+                            </button>
+                            {formData.type && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleFieldChange('type', '');
+                                    }}
+                                    className="absolute top-1/2 transform -translate-y-1/2 w-5 h-5 flex items-center justify-center hover:bg-gray-100 rounded-full transition-colors z-10"
+                                    style={{ right: '8px' }}
+                                >
+                                    <svg 
+                                        width="12" 
+                                        height="12" 
+                                        viewBox="0 0 12 12" 
+                                        fill="none" 
+                                        xmlns="http://www.w3.org/2000/svg"
+                                    >
+                                        <path 
+                                            d="M9 3L3 9M3 3L9 9" 
+                                            stroke="#000" 
+                                            strokeWidth="1.5" 
+                                            strokeLinecap="round" 
+                                            strokeLinejoin="round" 
+                                        />
+                                    </svg>
+                                </button>
+                            )}
+                        </div>
                     </div>
 
                     <div className="flex gap-3">
@@ -426,40 +585,94 @@ const InputData = () => {
                             <p className="text-[12px] font-semibold text-black leading-normal mb-1">
                                 Brand<span className="text-[#eb2f8e]">*</span>
                             </p>
-                            <button
-                                type="button"
-                                onClick={() => setShowBrandModal(true)}
-                                className="w-full h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
-                            >
-                                <span className={formData.brand ? 'text-black' : 'text-[#9E9E9E]'}>
-                                    {formData.brand || 'Select Brand'}
-                                </span>
-                                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                                </svg>
-                            </button>
+                            <div className="relative">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowBrandModal(true)}
+                                    className="w-[120px] h-[32px] px-3 border border-[rgba(0,0,0,0.16)] rounded-[8px] text-[12px] font-medium text-black bg-white flex items-center justify-between focus:outline-none"
+                                    style={{ 
+                                        paddingRight: formData.brand ? '32px' : '12px',
+                                        boxSizing: 'border-box'
+                                    }}
+                                >
+                                    <span className={formData.brand ? 'text-black' : 'text-[#9E9E9E]'}>
+                                        {formData.brand || 'Select Brand'}
+                                    </span>
+                                    {!formData.brand && (
+                                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                            <path d="M3 4.5L6 7.5L9 4.5" stroke="#9E9E9E" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                                        </svg>
+                                    )}
+                                </button>
+                                {formData.brand && (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleFieldChange('brand', '');
+                                        }}
+                                        className="absolute top-1/2 transform -translate-y-1/2 w-5 h-5 flex items-center justify-center hover:bg-gray-100 rounded-full transition-colors z-10"
+                                        style={{ right: '8px' }}
+                                    >
+                                        <svg 
+                                            width="12" 
+                                            height="12" 
+                                            viewBox="0 0 12 12" 
+                                            fill="none" 
+                                            xmlns="http://www.w3.org/2000/svg"
+                                        >
+                                            <path 
+                                                d="M9 3L3 9M3 3L9 9" 
+                                                stroke="#000" 
+                                                strokeWidth="1.5" 
+                                                strokeLinecap="round" 
+                                                strokeLinejoin="round" 
+                                            />
+                                        </svg>
+                                    </button>
+                                )}
+                            </div>
                         </div>
 
-                        {/* Quantity */}
+                        {/* Min Qty */}
                         <div>
                             <p className="text-[12px] font-semibold text-black leading-normal mb-1">
-                                Quantity
+                                Min Qty
                             </p>
                             <input
                                 type="text"
-                                value={formData.quantity}
-                                onChange={(e) => handleFieldChange('quantity', e.target.value)}
-                                placeholder="Type Quantity"
-                                className="w-full h-[32px] border border-[rgba(0,0,0,0.16)] rounded-[8px] pl-3 pr-4 text-[12px] font-medium text-black bg-white placeholder:text-[#9E9E9E] focus:outline-none"
+                                value={formData.minQty}
+                                onChange={(e) => handleFieldChange('minQty', e.target.value)}
+                                placeholder="Type Min Qty"
+                                className="w-[90px] h-[32px] border border-[rgba(0,0,0,0.16)] rounded-[8px] pl-3 pr-4 text-[12px] font-medium text-black bg-white placeholder:text-[#9E9E9E] focus:outline-none"
                             />
                         </div>
+                         {/* Default Qty */}
+                    <div>
+                        <p className="text-[12px] font-semibold text-black leading-normal mb-1">
+                            Default Qty
+                        </p>
+                        <input
+                            type="text"
+                            value={formData.defaultQty}
+                            onChange={(e) => handleFieldChange('defaultQty', e.target.value)}
+                            placeholder="Type Default Qty"
+                            className="w-[90px] h-[32px] border border-[rgba(0,0,0,0.16)] rounded-[8px] pl-3 pr-4 text-[12px] font-medium text-black bg-white placeholder:text-[#9E9E9E] focus:outline-none"
+                        />
                     </div>
+                    </div>
+
+                   
                 </div>
                 {/* Add to List Button */}
                 <button
                     onClick={handleAddToList}
                     disabled={!formData.itemName || !formData.model || !formData.type || !formData.brand}
-                    className="w-[328px] h-[32px] bg-[#0f0f0f] rounded-[8px] flex items-center justify-center gap-2 text-white text-[12px] font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[#757575] transition-colors"
+                    className={`w-[328px] h-[32px] rounded-[8px] flex items-center justify-center gap-2 text-white text-[12px] font-medium transition-colors ${
+                        formData.itemName && formData.model && formData.type && formData.brand
+                            ? 'bg-black hover:bg-gray-800'
+                            : 'bg-[#757575] cursor-not-allowed'
+                    }`}
                 >
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path d="M8 3V13M3 8H13" stroke="white" strokeWidth="1.5" strokeLinecap="round" />
@@ -504,6 +717,10 @@ const InputData = () => {
                 onSelect={handleCategorySelect}
                 selectedCategory={category}
                 categories={categoryOptions}
+                onGroupNameSelect={(groupName) => {
+                    setSelectedGroupName(groupName);
+                }}
+                selectedGroupName={selectedGroupName}
             />
 
             {/* Item Name Select Modal */}
@@ -516,6 +733,11 @@ const InputData = () => {
                 selectedValue={formData.itemName}
                 options={itemNameOptions}
                 onAddNew={() => {
+                    if (!category) {
+                        alert('Please select category first');
+                        setShowItemNameModal(false);
+                        return;
+                    }
                     setShowAddItemNameModal(true);
                 }}
                 fieldName="Item Name"
@@ -548,6 +770,11 @@ const InputData = () => {
                 selectedValue={formData.model}
                 options={modelOptions}
                 onAddNew={() => {
+                    if (!category) {
+                        alert('Please select category first');
+                        setShowModelModal(false);
+                        return;
+                    }
                     setShowAddModelModal(true);
                 }}
                 fieldName="Model"
@@ -580,6 +807,11 @@ const InputData = () => {
                 selectedValue={formData.type}
                 options={typeOptions}
                 onAddNew={() => {
+                    if (!category) {
+                        alert('Please select category first');
+                        setShowTypeModal(false);
+                        return;
+                    }
                     setShowAddTypeModal(true);
                 }}
                 fieldName="Type"
@@ -612,6 +844,11 @@ const InputData = () => {
                 selectedValue={formData.brand}
                 options={brandOptions}
                 onAddNew={() => {
+                    if (!category) {
+                        alert('Please select category first');
+                        setShowBrandModal(false);
+                        return;
+                    }
                     setShowAddBrandModal(true);
                 }}
                 fieldName="Brand"
