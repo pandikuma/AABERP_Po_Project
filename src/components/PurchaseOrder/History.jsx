@@ -672,9 +672,15 @@ const History = () => {
                       {/* Left: PO Details */}
                       <div className=" min-w-0">
                         <div className="flex items-center gap-2 mb-1">
-                          <p className="text-[12px] font-semibold text-black leading-snug">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              window.dispatchEvent(new CustomEvent('viewPO', { detail: po }));
+                            }}
+                            className="text-[12px] font-semibold text-black leading-snug cursor-pointer hover:text-blue-600 hover:underline text-left"
+                          >
                             {po.poNumber || 'N/A'}
-                          </p>
+                          </button>
 
                         </div>
                         <p className="text-[12px] font-semibold text-black leading-snug truncate mb-0.5">

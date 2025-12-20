@@ -64,9 +64,11 @@ const PurchaseOrder = ({ user, onLogout }) => {
   const [hasOpenedAdd, setHasOpenedAdd] = useState(false); // track if + page has been opened
   const [isEditMode, setIsEditMode] = useState(false); // track if in edit mode
   const [isEditFromHistory, setIsEditFromHistory] = useState(false); // track if edit came from History page
+  const [isViewOnlyFromHistory, setIsViewOnlyFromHistory] = useState(false); // track if viewing from History page (read-only with PDF)
   const [expandedItemId, setExpandedItemId] = useState(null); // track which item card is expanded
   const [swipeStates, setSwipeStates] = useState({}); // track swipe state per item
   const previousVendorName = useRef(poData.vendorName); // Track previous vendor name
+  const previousVendorId = useRef(null); // Track previous vendor ID to detect actual changes
   const [isPdfGenerated, setIsPdfGenerated] = useState(false); // track if PDF has been generated
   const [pdfBlob, setPdfBlob] = useState(null); // store generated PDF blob
   
@@ -133,6 +135,9 @@ const PurchaseOrder = ({ user, onLogout }) => {
         // Find vendor by name to set selectedVendor
         const vendorOption = vendorNameOptions.find(opt => opt.value === po.vendorName);
         if (vendorOption) {
+          // Set previous vendor ID BEFORE setting selectedVendor to preserve PO number
+          // This ensures the useEffect doesn't update PO number when loading from History
+          previousVendorId.current = vendorOption.id;
           setSelectedVendor({ id: vendorOption.id, name: po.vendorName });
         }
         
@@ -326,6 +331,234 @@ const PurchaseOrder = ({ user, onLogout }) => {
     };
   }, [user, vendorNameOptions, poItemName, poBrand, poModel, poType, categoryOptions]);
 
+  // Listen for viewPO event from History component (view mode with PDF generation)
+  useEffect(() => {
+    const handleViewPO = (event) => {
+      const po = event.detail;
+      if (po) {
+        // Find vendor by name to set selectedVendor
+        const vendorOption = vendorNameOptions.find(opt => opt.value === po.vendorName);
+        if (vendorOption) {
+          // Set previous vendor ID BEFORE setting selectedVendor to preserve PO number
+          // This ensures the useEffect doesn't update PO number when loading from History
+          previousVendorId.current = vendorOption.id;
+          setSelectedVendor({ id: vendorOption.id, name: po.vendorName });
+        }
+        
+        // Extract eno and display as #eno format
+        let displayPoNumber = po.poNumber || '';
+        if (po.eno) {
+          displayPoNumber = `#${po.eno}`;
+        } else if (po.poNumber && po.poNumber.includes(' - ')) {
+          const parts = po.poNumber.split(' - ');
+          if (parts.length >= 3) {
+            displayPoNumber = `#${parts[2]}`;
+          }
+        }
+        
+        // Load PO data into form
+        setPoData({
+          poNumber: displayPoNumber,
+          date: po.date || '10/11/2025',
+          vendorName: po.vendorName || '',
+          projectName: po.projectName || '',
+          projectIncharge: po.projectIncharge || '',
+          contact: po.contact || '',
+          created_by: po.created_by || (user && user.username) || '',
+          paymentStatus: po.paymentStatus || 'Unpaid',
+          originalId: po.id,
+          originalCreatedAt: po.createdAt,
+          originalClientId: po.client_id || po.clientId || null,
+          originalSiteInchargeId: po.site_incharge_id || po.siteInchargeId || null,
+          originalSiteInchargeMobileNumber: po.site_incharge_mobile_number || po.contact || null,
+        });
+        
+        // Restore selected site (client) if we have its ID
+        const clientId = po.client_id || po.clientId || null;
+        if (clientId && siteOptions && siteOptions.length > 0) {
+          const siteOpt = siteOptions.find(s => String(s.id) === String(clientId));
+          if (siteOpt) {
+            setSelectedSite({ id: siteOpt.id, name: siteOpt.value });
+          }
+        }
+        
+        // Restore selected incharge if we have its ID
+        const inchargeId = po.site_incharge_id || po.siteInchargeId || null;
+        if (inchargeId && employeeList && employeeList.length > 0) {
+          const emp = employeeList.find(e => String(e.id) === String(inchargeId));
+          if (emp) {
+            setSelectedIncharge({
+              id: emp.id,
+              name: emp.employeeName || emp.name || emp.fullName || emp.employee_name || '',
+              mobileNumber: emp.employee_mobile_number || emp.mobileNumber || emp.mobile_number || emp.contact || ''
+            });
+          }
+        }
+
+        // Process items similar to editPO handler
+        const itemsWithIds = (po.items || []).map((item, index) => {
+          const rawItemId = item.itemId || item.item_id || item.itemId || null;
+          let itemId = rawItemId || item.id || null;
+          let itemName = item.name || item.itemName || '';
+          let category = '';
+          const existingCategoryId = item.categoryId || item.category_id || null;
+
+          if (itemName && rawItemId && normalize(itemName) === String(rawItemId)) {
+            itemName = '';
+          }
+          
+          if (itemName && itemName.includes(',')) {
+            const parts = itemName.split(',');
+            itemName = parts[0].trim();
+            category = parts[1] ? parts[1].trim() : '';
+          }
+          
+          if (!itemName && rawItemId && poItemName && poItemName.length > 0) {
+            itemName = findNameById(poItemName, rawItemId, 'itemName') || 
+                       findNameById(poItemName, rawItemId, 'name') || '';
+          }
+          if (!itemId && itemName && poItemName && poItemName.length > 0) {
+            const foundItem = poItemName.find(i => {
+              const label = (i.itemName || i.name || '').toLowerCase().trim();
+              return label === itemName.toLowerCase().trim();
+            });
+            itemId = foundItem ? (foundItem.id || foundItem._id) : null;
+          }
+          
+          let resolvedCategoryId = existingCategoryId;
+          if (!category && existingCategoryId && categoryOptions && categoryOptions.length > 0) {
+            const categoryOption = categoryOptions.find(cat => String(cat.id) === String(existingCategoryId));
+            category = categoryOption ? categoryOption.label : '';
+          }
+          if (!category) {
+            category = '';
+          }
+          if (!resolvedCategoryId && category && categoryOptions && categoryOptions.length > 0) {
+            const foundCategory = categoryOptions.find(cat => {
+              const label = (cat.label || cat.name || cat.categoryName || '').toLowerCase().trim();
+              return label === category.toLowerCase().trim();
+            });
+            resolvedCategoryId = foundCategory ? (foundCategory.id || foundCategory._id) : null;
+          }
+          
+          const fullName = itemName ? `${itemName}, ${category}` : '';
+          
+          let brand = item.brand || item.brandName || '';
+          let brandId = item.brandId || item.brand_id || null;
+          if (!brand && item.brandId && poBrand && poBrand.length > 0) {
+            brand = findNameById(poBrand, item.brandId, 'brand') || 
+                    findNameById(poBrand, item.brandId, 'brandName') || 
+                    findNameById(poBrand, item.brandId, 'name') || '';
+          }
+          
+          let model = item.model || item.modelName || '';
+          let modelId = item.modelId || item.model_id || null;
+          if (!model && item.modelId && poModel && poModel.length > 0) {
+            model = findNameById(poModel, item.modelId, 'model') || 
+                    findNameById(poModel, item.modelId, 'modelName') || 
+                    findNameById(poModel, item.modelId, 'name') || '';
+          }
+          
+          let type = item.type || item.typeName || item.typeColor || '';
+          let typeId = item.typeId || item.type_id || null;
+          if (!type && item.typeId && poType && poType.length > 0) {
+            type = findNameById(poType, item.typeId, 'typeColor') || 
+                   findNameById(poType, item.typeId, 'type') || 
+                   findNameById(poType, item.typeId, 'typeName') || 
+                   findNameById(poType, item.typeId, 'name') || '';
+          }
+          if (!typeId && type && poType && poType.length > 0) {
+            const foundType = poType.find(t => {
+              const label = (t.typeColor || t.type || t.typeName || t.name || '').toLowerCase().trim();
+              return label === type.toLowerCase().trim();
+            });
+            typeId = foundType ? (foundType.id || foundType._id) : null;
+          }
+          
+          let price = item.price || 0;
+          if (!price && item.amount && item.quantity) {
+            price = item.amount / item.quantity;
+          }
+          
+          return {
+            ...item,
+            id: item.id || item.itemId || `item-${index + 1}`,
+            tableRowId: item.id || null,
+            name: fullName,
+            brand: brand,
+            model: model,
+            type: type,
+            quantity: item.quantity || 0,
+            price: price,
+            category: category,
+            itemId: itemId,
+            brandId: brandId,
+            modelId: modelId,
+            typeId: typeId,
+            categoryId: resolvedCategoryId,
+          };
+        });
+        setItems(itemsWithIds);
+        setIsViewOnlyFromHistory(true); // Mark as view-only mode
+        setIsEditMode(false);
+        setIsEditFromHistory(false);
+        setHasOpenedAdd(po.items && po.items.length > 0);
+        // Switch to create tab
+        setActiveTab('create');
+      }
+    };
+
+    window.addEventListener('viewPO', handleViewPO);
+    return () => {
+      window.removeEventListener('viewPO', handleViewPO);
+    };
+  }, [user, vendorNameOptions, siteOptions, employeeList, poItemName, poBrand, poModel, poType, categoryOptions]);
+
+  // Auto-generate PDF when in view-only mode and all required data is available
+  useEffect(() => {
+    if (isViewOnlyFromHistory && !isPdfGenerated && selectedVendor && selectedSite && items.length > 0 && poData.poNumber) {
+      // Construct payload for PDF generation
+      const currentPoNo = poData.poNumber.replace('#', '').trim();
+      const username = poData.created_by || (user && user.username) || '';
+      const clientIdForPayload = selectedSite?.id || poData.originalClientId || null;
+      const siteInchargeIdForPayload = selectedIncharge?.id || poData.originalSiteInchargeId || null;
+      const mobileForPayload = selectedIncharge?.mobileNumber || 
+        selectedIncharge?.mobile_number || 
+        selectedIncharge?.contact ||
+        poData.contact ||
+        poData.originalSiteInchargeMobileNumber ||
+        "";
+
+      const payload = {
+        vendor_id: selectedVendor.id,
+        client_id: clientIdForPayload,
+        date: poData.date,
+        site_incharge_id: siteInchargeIdForPayload,
+        site_incharge_mobile_number: mobileForPayload,
+        eno: currentPoNo,
+        created_by: username,
+        purchaseTable: items.map(item => {
+          const nameParts = item.name ? item.name.split(',') : [];
+          const itemNameOnly = nameParts[0] ? nameParts[0].trim() : '';
+          const categoryName = item.category || (nameParts[1] ? nameParts[1].trim() : '');
+          
+          return {
+            item_id: item.itemId || null,
+            category_id: item.categoryId || null,
+            model_id: item.modelId || null,
+            brand_id: item.brandId || null,
+            type_id: item.typeId || null,
+            quantity: item.quantity,
+            amount: item.amount || (item.quantity * item.price) || 0,
+          };
+        })
+      };
+      
+      // Generate PDF without saving to API or auto-downloading (view-only mode)
+      generatePDF(payload, true);
+    }
+  }, [isViewOnlyFromHistory, isPdfGenerated, selectedVendor, selectedSite, selectedIncharge, items, poData, user]);
+
   // Save activeTab to localStorage whenever it changes
   useEffect(() => {
     if (activeTab) {
@@ -355,11 +588,13 @@ const PurchaseOrder = ({ user, onLogout }) => {
     setHasOpenedAdd(false);
     setIsEditMode(false);
     setIsEditFromHistory(false);
+    setIsViewOnlyFromHistory(false);
         setIsPdfGenerated(false);
         setPdfBlob(null);
     setEditingItem(null);
     setExpandedItemId(null);
     setSwipeStates({});
+    previousVendorId.current = null; // Reset previous vendor ID tracking
   }, []);
 
   // Get available items function - returns the actual API data structure
@@ -853,23 +1088,39 @@ const PurchaseOrder = ({ user, onLogout }) => {
     setHasOpenedAdd(true);
   };
 
-  // Fetch PO number when vendor is selected
+  // Fetch PO number only when vendor is selected or changed (not when viewing/editing from History unless vendor changes)
   useEffect(() => {
     const fetchPoNumber = async () => {
-      if (selectedVendor?.id && (!isEditMode || (isEditMode && !isEditFromHistory))) {
+      // Don't update PO number in view-only mode - just track the vendor ID
+      if (isViewOnlyFromHistory) {
+        previousVendorId.current = selectedVendor?.id || null;
+        return;
+      }
+      
+      // Check if vendor ID actually changed
+      const vendorIdChanged = previousVendorId.current !== selectedVendor?.id;
+      
+      // Only update PO number if vendor ID actually changed
+      // This prevents updating when loading PO from History (where previousVendorId is already set)
+      if (selectedVendor?.id && vendorIdChanged) {
         try {
           const nextPoNo = await fetchNextPoNumberForVendor(selectedVendor.id);
           setPoData(prev => ({ ...prev, poNumber: `#${nextPoNo}` }));
+          previousVendorId.current = selectedVendor.id; // Update tracked vendor ID
         } catch (error) {
           console.error('Error fetching PO number:', error);
         }
       } else if (!selectedVendor && (!isEditMode || (isEditMode && !isEditFromHistory))) {
-        // Clear PO number if vendor is deselected
+        // Clear PO number if vendor is deselected (only in create mode, not when editing from History)
         setPoData(prev => ({ ...prev, poNumber: '' }));
+        previousVendorId.current = null;
+      } else if (selectedVendor?.id && !vendorIdChanged) {
+        // Vendor hasn't changed, preserve current PO number - just ensure tracking is up to date
+        previousVendorId.current = selectedVendor.id;
       }
     };    
     fetchPoNumber();
-  }, [selectedVendor, isEditMode, isEditFromHistory]);
+  }, [selectedVendor, isEditMode, isEditFromHistory, isViewOnlyFromHistory]);
 
   // Clear items when vendor name changes (in edit mode)
   useEffect(() => {
@@ -1098,7 +1349,7 @@ const PurchaseOrder = ({ user, onLogout }) => {
     }
   };
   // Generate PDF function - Using payload data
-  const generatePDF = (payload) => {
+  const generatePDF = (payload, skipSaveAndDownload = false) => {
     const doc = new jsPDF();    
     // Helper function to find name by ID
     const findNameById = (options, id, key) => {
@@ -1294,11 +1545,13 @@ const PurchaseOrder = ({ user, onLogout }) => {
     const pdfBlob = doc.output('blob');
     setPdfBlob(pdfBlob);
     setIsPdfGenerated(true);    
-    // Save purchase order to history
-    savePurchaseOrderToHistory(pdfBlob);    
-    // Download PDF automatically
-    const clientNameForFilename = clientName.replace(/\s+/g, '').replace(/[^a-zA-Z0-9]/g, '');
-    doc.save(`# ${payload.eno} - ${formatDateOnly(payload.date).replace(/\//g, '-')}-${clientNameForFilename}.pdf`); 
+    // Save purchase order to history (skip in view-only mode)
+    if (!skipSaveAndDownload) {
+      savePurchaseOrderToHistory(pdfBlob);    
+      // Download PDF automatically
+      const clientNameForFilename = clientName.replace(/\s+/g, '').replace(/[^a-zA-Z0-9]/g, '');
+      doc.save(`# ${payload.eno} - ${formatDateOnly(payload.date).replace(/\//g, '-')}-${clientNameForFilename}.pdf`);
+    } 
   };
   // Save purchase order to localStorage for history
   const savePurchaseOrderToHistory = (pdfBlob) => {
@@ -1393,12 +1646,14 @@ const PurchaseOrder = ({ user, onLogout }) => {
     setHasOpenedAdd(false);
     setIsEditMode(false);
     setIsEditFromHistory(false);
+    setIsViewOnlyFromHistory(false);
     setIsPdfGenerated(false);
     setPdfBlob(null);
     setEditingItem(null);
     setExpandedItemId(null);
     setSwipeStates({});
     setSelectedCategory(''); // Clear category when starting new PO
+    previousVendorId.current = null; // Reset previous vendor ID tracking
   };
   // Share via WhatsApp - Send PDF file directly
   const shareViaWhatsApp = () => {
@@ -1498,7 +1753,7 @@ const PurchaseOrder = ({ user, onLogout }) => {
                   </button>
                   
                 </>
-              ) : (
+              ) : !isViewOnlyFromHistory ? (
                 <button
                   type="button"
                   onClick={generatePO}
@@ -1506,16 +1761,27 @@ const PurchaseOrder = ({ user, onLogout }) => {
                 >
                   {isEditFromHistory ? 'Update PO' : 'Generate PO'}
                 </button>
-              )}
+              ) : null}
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setIsEditMode(true);
                   // Preserve isEditFromHistory flag - don't clear it if already editing from History
                   // Only clear if we're not already editing from History (editing from Create PO page)
                   if (!isEditFromHistory) {
                     setIsEditFromHistory(false);
+                    // Update PO number automatically when clicking edit after generating PO
+                    if (selectedVendor?.id) {
+                      try {
+                        const nextPoNo = await fetchNextPoNumberForVendor(selectedVendor.id);
+                        setPoData(prev => ({ ...prev, poNumber: `#${nextPoNo}` }));
+                        previousVendorId.current = selectedVendor.id; // Update tracked vendor ID
+                      } catch (error) {
+                        console.error('Error fetching PO number:', error);
+                      }
+                    }
                   }
+                  setIsViewOnlyFromHistory(false); // Clear view-only mode when editing
                   setHasOpenedAdd(false);
                   setIsPdfGenerated(false);
                   setPdfBlob(null);
@@ -1581,6 +1847,7 @@ const PurchaseOrder = ({ user, onLogout }) => {
                   e.stopPropagation();
                   setSelectedVendor(null);
                   setPoData({ ...poData, vendorName: '', poNumber: '' });
+                  previousVendorId.current = null; // Reset previous vendor ID tracking
                 }}
                 className="absolute right-8 top-1/2 transform -translate-y-1/2 w-5 h-5 flex items-center justify-center hover:bg-gray-100 rounded-full transition-colors"
                 style={{ right: '32px' }}
